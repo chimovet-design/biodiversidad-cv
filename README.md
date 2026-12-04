@@ -1,22 +1,16 @@
-# BIODIVERSIDAD CV — prototipo 0.1
+# BIODIVERSIDAD CV — versión 0.3
 
-Prototipo inicial para cruzar una matrícula de espacio cinegético con cuadrículas UTM de 10 km y registros del BDB en formato Darwin Core Archive.
+Añade exportación de un expediente único JSON para interoperabilidad con una aplicación externa.
 
-## Ejecución
+## Contenido JSON
+- Identificación del coto y geometría GeoJSON (WGS84).
+- Cuadrículas UTM de 1 km y 10 km.
+- Inventarios de taxones por resolución.
+- Registros BDB asociados a cada nivel de cuadrícula.
+- Datos agregados para gráficos.
+- Fuentes, metodología y limitaciones.
+- Campos de categorías legales y distribución de especies protegidas reservados, pendientes de integración y validación de fuentes.
 
-```bash
-pip install -r requirements.txt
-streamlit run app.py
-```
-
-## Archivos que debe aportar el usuario
-- GeoPackage oficial de espacios cinegéticos.
-- GeoPackage oficial de cuadrículas UTM 10 x 10 km.
-- ZIP Darwin Core Archive del BDB con `occurrence.txt`.
-
-## Limitaciones
-- Esta versión cruza por prefijo del código UTM de 10 km (`verbatimCoordinates`).
-- No prueba presencia dentro del perímetro del coto.
-- No determina categorías legales de protección; estas deben incorporarse desde fuentes normativas oficiales independientes.
-- No filtra automáticamente datos sensibles ni sustituye una validación técnica.
-- Deben comprobarse las condiciones de licencia del conjunto de datos antes de publicar o reutilizar resultados.
+## Actualización
+Sustituye `app.py` y `requirements.txt` en GitHub. Archivo principal Streamlit: `app.py`.
+No subas el archivo Darwin Core ni las cartografías al repositorio.
