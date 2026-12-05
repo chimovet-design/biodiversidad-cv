@@ -2,6 +2,7 @@ import streamlit as st
 import geopandas as gpd
 import pandas as pd
 import zipfile, csv, io, json, re
+from drive_connector import list_drive_files, download_drive_file, upload_drive_file, DriveConnectorError
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import matplotlib.pyplot as plt
@@ -13,7 +14,7 @@ from reportlab.lib.units import cm
 
 st.set_page_config(page_title="BIODIVERSIDAD CV", page_icon="🌿", layout="wide")
 st.title("BIODIVERSIDAD CV")
-st.caption("VERSIÓN 0.4.0")
+st.caption("VERSIÓN 0.5.1")
 st.caption("Análisis territorial de flora y fauna por matrícula de espacio cinegético")
 st.warning("Los registros asociados a cuadrículas UTM que intersectan el coto no acreditan por sí solos que la observación se produjera dentro del perímetro.")
 
@@ -82,14 +83,59 @@ def chart_bytes(data, title, xlabel="Registros"):
     return b
 
 st.header("1. Archivos de entrada")
-c1,c2=st.columns(2)
-with c1:
-    coto_file=st.file_uploader("Espacios cinegéticos (GeoPackage)",type=["gpkg"],key="coto")
-    grid1_file=st.file_uploader("Cuadrículas UTM 1 × 1 km (GeoPackage)",type=["gpkg"],key="grid1")
-with c2:
-    grid10_file=st.file_uploader("Cuadrículas UTM 10 × 10 km (GeoPackage)",type=["gpkg"],key="grid10")
-    bdb_file=st.file_uploader("BDBCV Darwin Core Archive (.zip)",type=["zip"],key="bdb")
-legal_file=st.file_uploader("Listado de especies con estado legal (Excel, opcional)",type=["xlsx"],key="legal")
+source_mode = st.radio("Origen de los archivos", ["Google Drive", "Carga manual"], horizontal=True)
+legal_file = None
+if source_mode == "Google Drive":
+    try:
+        if st.button("Actualizar listado de archivos de Drive") or "drive_files" not in st.session_state:
+            with st.spinner("Consultando las carpetas autorizadas de Google Drive..."):
+                st.session_state["drive_files"] = list_drive_files()
+        drive_files = st.session_state.get("drive_files", [])
+        if not drive_files:
+            st.warning("No se han encontrado archivos. Compruebe que los cuatro archivos oficiales están en las carpetas previstas de Google Drive.")
+        else:
+            def choose_file(label, folder, suffixes, key):
+                options = [f for f in drive_files if f.get("folder") == folder and f.get("name", "").lower().endswith(suffixes)]
+                if not options:
+                    st.error(f"No se encuentra ningún archivo compatible en {folder}.")
+                    return None
+                selected = st.selectbox(label, options, format_func=lambda f: f["name"], key=key)
+                return selected
+            coto_info = choose_file("Espacios cinegéticos (GeoPackage)", "02_CARTOGRAFIA", (".gpkg",), "drive_coto")
+            grid1_info = choose_file("Cuadrículas UTM 1 × 1 km (GeoPackage)", "02_CARTOGRAFIA", (".gpkg",), "drive_grid1")
+            grid10_info = choose_file("Cuadrículas UTM 10 × 10 km (GeoPackage)", "02_CARTOGRAFIA", (".gpkg",), "drive_grid10")
+            bdb_info = choose_file("BDBCV Darwin Core Archive (.zip)", "01_BASE_DATOS_OFICIAL", (".zip",), "drive_bdb")
+            legal_info = choose_file("Listado de especies con estado legal (Excel, opcional)", "03_LISTADOS_LEGALES", (".xlsx",), "drive_legal") if any(f.get("folder") == "03_LISTADOS_LEGALES" and f.get("name", "").lower().endswith(".xlsx") for f in drive_files) else None
+            coto_file = grid1_file = grid10_file = bdb_file = None
+            if st.button("Cargar archivos seleccionados desde Drive", type="secondary", disabled=not all([coto_info, grid1_info, grid10_info, bdb_info])):
+                prog = st.progress(0.0, text="Preparando descarga desde Google Drive...")
+                infos = [("coto_file", coto_info), ("grid1_file", grid1_info), ("grid10_file", grid10_info), ("bdb_file", bdb_info)]
+                if legal_info: infos.append(("legal_file", legal_info))
+                loaded = {}
+                for i, (key, info) in enumerate(infos):
+                    st.write(f"Descargando: {info['name']}")
+                    loaded[key] = download_drive_file(info)
+                    prog.progress((i + 1) / len(infos), text=f"Descargados {i + 1} de {len(infos)} archivos")
+                st.session_state["drive_loaded"] = loaded
+                st.success("Archivos recuperados de Google Drive para esta sesión.")
+            loaded = st.session_state.get("drive_loaded", {})
+            coto_file = loaded.get("coto_file")
+            grid1_file = loaded.get("grid1_file")
+            grid10_file = loaded.get("grid10_file")
+            bdb_file = loaded.get("bdb_file")
+            legal_file = loaded.get("legal_file")
+    except DriveConnectorError as exc:
+        st.error(str(exc))
+        coto_file = grid1_file = grid10_file = bdb_file = None
+else:
+    c1,c2=st.columns(2)
+    with c1:
+        coto_file=st.file_uploader("Espacios cinegéticos (GeoPackage)",type=["gpkg"],key="coto")
+        grid1_file=st.file_uploader("Cuadrículas UTM 1 × 1 km (GeoPackage)",type=["gpkg"],key="grid1")
+    with c2:
+        grid10_file=st.file_uploader("Cuadrículas UTM 10 × 10 km (GeoPackage)",type=["gpkg"],key="grid10")
+        bdb_file=st.file_uploader("BDBCV Darwin Core Archive (.zip)",type=["zip"],key="bdb")
+    legal_file=st.file_uploader("Listado de especies con estado legal (Excel, opcional)",type=["xlsx"],key="legal")
 matricula=st.text_input("Matrícula del coto",placeholder="Ej. CS-10161")
 if st.button("Analizar coto",type="primary",disabled=not all([coto_file,grid1_file,grid10_file,bdb_file,matricula.strip()])):
     try:
@@ -164,7 +210,7 @@ if r:
         def rows(df): return df.where(pd.notna(df),None).to_dict(orient="records")
         payload={
             "schema":"biodiversidad-cv.report","schema_version":"1.0.0",
-            "application":{"name":"BIODIVERSIDAD CV","version":"0.4.0"},
+            "application":{"name":"BIODIVERSIDAD CV","version":"0.5.1"},
             "generated_at_utc":datetime.now(timezone.utc).isoformat(),
             "case":{"coto_matricula":r["matricula"],"denominacion":str(r["selected"].iloc[0].get("denominacion",""))},
             "territorial_analysis":{"utm_1km":{"grid_count":len(r["ids1"]),"grid_ids":r["ids1"]},
@@ -184,7 +230,7 @@ if r:
         return json.dumps(payload,ensure_ascii=False,indent=2).encode("utf-8")
     json_bytes=make_json()
     st.subheader("8. Exportaciones")
-    st.download_button("Descargar JSON completo",json_bytes,file_name=f"biodiversidad_{r['matricula']}_v0.4.json",mime="application/json")
+    st.download_button("Descargar JSON completo",json_bytes,file_name=f"biodiversidad_{r['matricula']}_v0.5.1.json",mime="application/json")
     st.download_button("Descargar registros UTM 1 km (CSV)",r["df1"].to_csv(index=False).encode("utf-8-sig"),file_name=f"registros_utm1_{r['matricula']}.csv",mime="text/csv")
     st.download_button("Descargar registros UTM 10 km (CSV)",r["df10"].to_csv(index=False).encode("utf-8-sig"),file_name=f"registros_utm10_{r['matricula']}.csv",mime="text/csv")
 
@@ -217,7 +263,19 @@ if r:
                   Paragraph("Los registros asociados a cuadrículas que intersectan el coto no acreditan por sí solos presencia dentro del perímetro. Los recuentos no equivalen a abundancia. La información debe interpretarse junto con la incertidumbre espacial, antigüedad de las observaciones y normativa aplicable. Este anexo no sustituye un inventario de campo ni una validación pericial.",styles["BodyText"])]
         SimpleDocTemplate(buf,pagesize=A4,rightMargin=1.5*cm,leftMargin=1.5*cm,topMargin=1.5*cm,bottomMargin=1.5*cm).build(story)
         buf.seek(0); return buf.getvalue()
-    st.download_button("Descargar anexo PDF",make_pdf(),file_name=f"anexo_biodiversidad_{r['matricula']}_v0.4.pdf",mime="application/pdf")
+    pdf_bytes = make_pdf()
+    st.download_button("Descargar anexo PDF",pdf_bytes,file_name=f"anexo_biodiversidad_{r['matricula']}_v0.5.1.pdf",mime="application/pdf")
+    st.markdown("**Guardar expediente en Google Drive**")
+    if st.button("Guardar JSON y PDF en la carpeta de expedientes", key="save_drive_report"):
+        try:
+            json_name = f"biodiversidad_{r['matricula']}_v0.5.1.json"
+            pdf_name = f"anexo_biodiversidad_{r['matricula']}_v0.5.1.pdf"
+            with st.spinner("Guardando los resultados en Google Drive..."):
+                up1 = upload_drive_file("04_EXPEDIENTES_COTOS", json_name, json_bytes, "application/json")
+                up2 = upload_drive_file("04_EXPEDIENTES_COTOS", pdf_name, pdf_bytes, "application/pdf")
+            st.success(f"Expediente guardado en Drive: {up1.get('name')} y {up2.get('name')}.")
+        except DriveConnectorError as exc:
+            st.error(f"No se pudo guardar el expediente en Drive: {exc}")
 
 st.divider()
 st.caption("Fuentes: cartografía oficial de espacios cinegéticos y cuadrículas UTM de la Generalitat Valenciana; BDBCV Darwin Core Archive. Los archivos cargados se procesan en la sesión y no se incorporan al repositorio.")

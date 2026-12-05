@@ -1,23 +1,16 @@
-# BIODIVERSIDAD CV — versión 0.4.0
+# BIODIVERSIDAD CV · versión 0.5.1
 
-## Novedades
-- Carga de cartografía de cotos, cuadrículas UTM 1 km y UTM 10 km.
-- Clasificación automática con los campos `kingdom`, `phylum`, `class`, `order` y `family` del Darwin Core BDBCV.
-- Apartados independientes de flora y fauna, con taxones destacados y fauna por clase.
-- UTM 1 km y 10 km calculados y exportados por separado.
-- Exportación de JSON completo, CSV de ocurrencias y anexo PDF.
-- Listado Excel opcional para cruzar referencias de estado legal.
-- No se guardan los archivos cargados en el repositorio.
+Actualización de la aplicación para trabajar con archivos oficiales almacenados en Google Drive mediante el conector de Apps Script.
 
-## Instalación / despliegue
-En Streamlit Community Cloud, el repositorio debe contener `app.py` y `requirements.txt` en la raíz. Sustituye esos archivos por los de esta versión y reinicia la aplicación.
+## Contenido
+- `app.py`: aplicación Streamlit.
+- `drive_connector.py`: cliente del conector de Google Drive.
+- `requirements.txt`: dependencias.
 
-## Archivos de entrada
-1. GeoPackage oficial de espacios cinegéticos.
-2. GeoPackage de cuadrículas UTM 1 × 1 km.
-3. GeoPackage de cuadrículas UTM 10 × 10 km.
-4. ZIP Darwin Core Archive BDBCV con `occurrence.txt`.
-5. Opcional: Excel de especies con columnas de nombre científico y estado legal.
+## Configuración en Streamlit Cloud
+En Settings → Secrets deben existir `DRIVE_CONNECTOR_URL` y `DRIVE_ACCESS_TOKEN`. No incluir estos valores en GitHub ni compartirlos en capturas.
 
-## Precauciones
-Los registros asociados a cuadrículas que intersectan el perímetro no prueban presencia dentro del coto. Los recuentos son registros de ocurrencia, no abundancia. Las categorías legales deben contrastarse con la normativa vigente. Revisar licencia y restricciones del BDBCV antes de redistribuir resultados.
+## Importante
+Antes de publicar esta versión, actualizar la función `downloadChunk_` del proyecto Apps Script con el parche `PARCHE_DESCARGA_PARCIAL.gs.txt`. La nueva función utiliza descargas parciales HTTP Range para no cargar el archivo BDBCV completo en memoria en cada petición. Después, guardar y crear una nueva versión de la implementación web.
+
+Los datos de BDBCV, cartografía y expedientes no deben subirse al repositorio público.
